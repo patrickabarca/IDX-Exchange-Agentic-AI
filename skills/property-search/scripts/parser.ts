@@ -1,5 +1,5 @@
 export async function parsePropertyQuery(query: string) {
-    const cityMatch = query.match(/in ([A-Za-z\s]+?)(?:\s+under|\s+with|\s+at|$)/i);
+    const cityMatch = query.match(/in ([A-Za-z\s]+?)(?:\s+under|\s+with|\s+at|[?.!,]|$)/i);
     const priceMatch = query.match(/under\s+\$?([\d,.]+)\s*(million|thousand|k|m)?\b/i);
     const bedsMatch = query.match(/(\d+)[\s-]*(bed|beds|bedroom|bedrooms)/i);
     const bathsMatch = query.match(/(\d+(?:\.5)?)[\s-]*(bath|baths|bathroom)/i);

@@ -63,7 +63,104 @@ export async function getSoldComps(city: string, months = 12) {
     `;
     return dbQuery<SoldRow>(sql, [city, months]);
 }
+// market overview query function
+export async function getMarketOverview() {
+  const sql = `
+    SELECT
+      City,
+      COUNT(*) AS sold_count,
+      ROUND(AVG(ClosePrice), 0) AS avg_close_price,
+      ROUND(AVG(ClosePrice / NULLIF(LivingArea,0)),0) AS avg_price_per_sqft,
+      ROUND(AVG(DaysOnMarket), 1) AS avg_dom,
+      ROUND(AVG(ClosePrice / NULLIF(ListPrice,0)) * 100, 1) AS list_to_close_pct
+    FROM california_sold
+    WHERE PropertyType = 'Residential'
+      AND CloseDate >= DATE_SUB(CURDATE(), INTERVAL 12 MONTH)
+      AND LivingArea > 0
+    GROUP BY City
+    ORDER BY sold_count DESC
+    LIMIT 25;
+    `
+    return dbQuery<SoldRow>(sql, []);
+}
 
+export async function getMarketMetrics(
+  city?: string,
+  zip?: string,
+  propertyType: string = "Residential"
+) {
+  const sql = `
+    -- Rank properties by closing price to calculate the median
+    WITH ranked_sales AS (
+      SELECT *,
+        ROW_NUMBER() OVER (ORDER BY ClosePrice) AS rn,
+        COUNT(*) OVER () AS total
+      FROM california_sold
+
+      -- Filter by property type, city, and ZIP code
+      WHERE PropertyType = ?
+        AND (? IS NULL OR City = ?)
+        AND (? IS NULL OR PostalCode = ?)
+
+        -- Only include properties sold within the last 12 months
+        AND CloseDate >= DATE_SUB(CURDATE(), INTERVAL 12 MONTH)
+
+        -- Exclude invalid closing prices
+        AND ClosePrice > 0
+    )
+    SELECT
+      -- Total number of properties sold
+      COUNT(*) AS sold_count,
+
+      -- Average closing price
+      ROUND(AVG(ClosePrice), 0) AS avg_close_price,
+
+      -- Calculate median using the middle ranked price(s)
+      ROUND(AVG(
+        CASE
+          WHEN rn IN (
+            FLOOR((total + 1) / 2),
+            FLOOR((total + 2) / 2)
+          )
+          THEN ClosePrice
+        END
+      ), 0) AS median_close_price,
+
+      -- Average price per square foot, excluding invalid living areas
+      ROUND(AVG(
+        CASE WHEN LivingArea > 0
+        THEN ClosePrice / LivingArea END
+      ), 0) AS avg_price_per_sqft,
+
+      -- Average number of days properties spend on the market
+      ROUND(AVG(DaysOnMarket), 1) AS avg_dom,
+
+      -- Average percentage of listing price received at closing
+      -- NULLIF prevents division by zero
+      ROUND(AVG(ClosePrice / NULLIF(ListPrice, 0)) * 100, 1)
+        AS list_to_close_pct
+
+    FROM ranked_sales;
+  `;
+
+  // Pass parameters into the SQL placeholders
+  // If city or ZIP is undefined, its filter is ignored
+  return dbQuery<MarketRow>(sql, [
+    propertyType,
+    city ?? null,
+    city ?? null,
+    zip ?? null,
+    zip ?? null
+  ]);
+}
+interface MarketRow {
+  sold_count: number;
+  avg_close_price: number | null;
+  median_close_price: number | null;
+  avg_price_per_sqft: number | null;
+  avg_dom: number | null;
+  list_to_close_pct: number | null;
+};
 export interface ListingRow {
   L_City: string;
   L_SystemPrice: number;
